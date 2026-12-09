@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Category, MenuItem } from '../../types/menu';
+import { useModalBackHandler } from '../../context/BackNavigationContext';
 import { formatBytesKB } from '../../utils/imageOptimizer';
 import { formatPrice, reorderList, validateItemInput } from '../../utils/menuLogic';
 import { removeStoredImage, uploadOptimizedImage } from '../../services/menuRepository';
@@ -46,6 +47,8 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
   const [compressionNote, setCompressionNote] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useModalBackHandler(Boolean(confirmDeleteId), () => setConfirmDeleteId(null));
 
   const effectiveCategoryId =
     categoryId && sortedCategories.some((c) => c.id === categoryId)

@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Eye, Save } from 'lucide-react';
 import type { AdminSession, Category, DraftMenuState, MenuSnapshot } from './types/menu';
 import { createEmptyRestaurantSettings } from './utils/menuLogic';
+import {
+  decideBackAction,
+  EXIT_CONFIRM_WINDOW_MS,
+  EXIT_TOAST_MESSAGE,
+} from './utils/backNavigation';
 import {
   getActiveAdminSession,
   loadAdminDraftState,
@@ -11,6 +16,10 @@ import {
   savePendingDraft,
   signOutAdmin,
 } from './services/menuRepository';
+import {
+  BackNavigationProvider,
+  useBackNavigationContext,
+} from './context/BackNavigationContext';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { OfflineBanner } from './components/OfflineBanner';
 import { CustomerHome } from './components/CustomerHome';
@@ -35,6 +44,12 @@ function parseRouteFromLocation(): AppRoute {
   return { view: 'home' };
 }
 
+function getPathForRoute(r: AppRoute): string {
+  if (r.view === 'admin') return '/admin';
+  if (r.view === 'category') return `/category/${encodeURIComponent(r.categoryId)}`;
+  return '/';
+}
+
 function emptyMenuSnapshot(): MenuSnapshot {
   return {
     restaurant: createEmptyRestaurantSettings(),
@@ -43,8 +58,9 @@ function emptyMenuSnapshot(): MenuSnapshot {
   };
 }
 
-export default function App() {
+function AppShell() {
   const isOnline = useOnlineStatus();
+  const backNav = useBackNavigationContext();
   const [route, setRoute] = useState<AppRoute>(() => parseRouteFromLocation());
 
   const [publishedMenu, setPublishedMenu] = useState<MenuSnapshot>(() => emptyMenuSnapshot());
@@ -63,26 +79,158 @@ export default function App() {
     text: string;
   } | null>(null);
 
-  const navigate = useCallback((nextRoute: AppRoute) => {
-    let targetPath = '/';
-    if (nextRoute.view === 'admin') targetPath = '/admin';
-    if (nextRoute.view === 'category') {
-      targetPath = `/category/${encodeURIComponent(nextRoute.categoryId)}`;
+  // Mobile double-back exit toast state
+  const [showExitToast, setShowExitToast] = useState(false);
+  const lastHomeBackAtRef = useRef<number | null>(null);
+  const exitToastTimerRef = useRef<number | null>(null);
+  const allowingExitRef = useRef(false);
+
+  // Keep latest state in refs for the hardware popstate listener
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const isPreviewingRef = useRef(isPreviewingDraft);
+  isPreviewingRef.current = isPreviewingDraft;
+
+  const triggerExitToast = useCallback((timestamp: number) => {
+    lastHomeBackAtRef.current = timestamp;
+    setShowExitToast(true);
+    if (exitToastTimerRef.current !== null) {
+      window.clearTimeout(exitToastTimerRef.current);
     }
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState({}, '', targetPath);
+    exitToastTimerRef.current = window.setTimeout(() => {
+      setShowExitToast(false);
+      lastHomeBackAtRef.current = null;
+    }, EXIT_CONFIRM_WINDOW_MS);
+  }, []);
+
+  // Ensure initial history stack has [__base, __homeGuard] (+ deep link if applicable)
+  useEffect(() => {
+    const initialRoute = parseRouteFromLocation();
+    const initialPath = getPathForRoute(initialRoute);
+    const state = window.history.state;
+
+    if (!state || (!state.__base && !state.__homeGuard && !state.__route)) {
+      window.history.replaceState({ __base: true, view: 'home' }, '', '/');
+      window.history.pushState({ __homeGuard: true, view: 'home' }, '', '/');
+      if (initialRoute.view !== 'home') {
+        window.history.pushState(
+          { __route: initialRoute, view: initialRoute.view },
+          '',
+          initialPath,
+        );
+      }
     }
+
+    return () => {
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const navigate = useCallback((nextRoute: AppRoute, options?: { preview?: boolean }) => {
+    const targetPath = getPathForRoute(nextRoute);
+    lastHomeBackAtRef.current = null;
+    setShowExitToast(false);
+
+    if (nextRoute.view === 'home' && !options?.preview) {
+      if (routeRef.current.view !== 'home') {
+        window.history.back();
+        return;
+      }
+      if (!window.history.state?.__homeGuard) {
+        window.history.pushState({ __homeGuard: true, view: 'home' }, '', '/');
+      }
+      setRoute({ view: 'home' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (options?.preview || window.location.pathname !== targetPath) {
+      window.history.pushState(
+        { __route: nextRoute, view: nextRoute.view, __preview: Boolean(options?.preview) },
+        '',
+        targetPath,
+      );
+    }
+
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
-      setRoute(parseRouteFromLocation());
+      if (allowingExitRef.current) {
+        return;
+      }
+      if (backNav?.consumeSuppressedPopstate()) {
+        return;
+      }
+
+      const decision = decideBackAction({
+        openModalIds: backNav?.getOpenModalIds() ?? [],
+        currentView: routeRef.current.view,
+        isPreviewingDraft: isPreviewingRef.current,
+        lastHomeBackAt: lastHomeBackAtRef.current,
+        nowMs: Date.now(),
+      });
+
+      if (decision.action === 'close-modal') {
+        backNav?.closeTopModalFromBack();
+        return;
+      }
+
+      if (decision.action === 'exit-preview') {
+        setIsPreviewingDraft(false);
+        setRoute({ view: 'admin' });
+        window.history.pushState({ __route: { view: 'admin' }, view: 'admin' }, '', '/admin');
+        return;
+      }
+
+      if (decision.action === 'navigate-home') {
+        const parsed = parseRouteFromLocation();
+        if (parsed.view === 'home') {
+          setRoute({ view: 'home' });
+          if (!window.history.state?.__homeGuard) {
+            window.history.replaceState({ __homeGuard: true, view: 'home' }, '', '/');
+          }
+        } else {
+          setRoute({ view: 'home' });
+          window.history.replaceState({ __homeGuard: true, view: 'home' }, '', '/');
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      if (decision.action === 'show-exit-toast') {
+        // Re-push home guard so we stay on Home without leaving the app
+        window.history.pushState({ __homeGuard: true, view: 'home' }, '', '/');
+        setRoute({ view: 'home' });
+        triggerExitToast(decision.timestamp);
+        return;
+      }
+
+      if (decision.action === 'allow-exit') {
+        setShowExitToast(false);
+        lastHomeBackAtRef.current = null;
+        allowingExitRef.current = true;
+        // Step past __base out of the app/PWA and attempt close if standalone
+        window.history.back();
+        if (
+          window.matchMedia('(display-mode: standalone)').matches ||
+          (window.navigator as unknown as { standalone?: boolean }).standalone === true
+        ) {
+          window.close();
+        }
+        window.setTimeout(() => {
+          allowingExitRef.current = false;
+        }, 400);
+      }
     };
+
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [backNav, triggerExitToast]);
 
   const refreshPublishedMenu = useCallback(async () => {
     setLoadingMenu(true);
@@ -201,6 +349,19 @@ export default function App() {
     navigate({ view: 'home' });
   };
 
+  const exitToastOverlay = showExitToast ? (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="exit-back-toast"
+      className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4"
+    >
+      <div className="rounded-xl bg-[#181512]/92 px-4 py-2.5 text-xs sm:text-sm font-medium text-[#FAF8F5] shadow-lg backdrop-blur-xs">
+        {EXIT_TOAST_MESSAGE}
+      </div>
+    </div>
+  ) : null;
+
   // Admin Route (when not previewing draft)
   if (route.view === 'admin' && !isPreviewingDraft) {
     if (checkingSession) {
@@ -213,30 +374,36 @@ export default function App() {
 
     if (!adminSession || !draft) {
       return (
-        <AdminLogin
-          onSuccess={handleLoginSuccess}
-          onBackToMenu={() => navigate({ view: 'home' })}
-        />
+        <>
+          <AdminLogin
+            onSuccess={handleLoginSuccess}
+            onBackToMenu={() => navigate({ view: 'home' })}
+          />
+          {exitToastOverlay}
+        </>
       );
     }
 
     return (
-      <AdminDashboard
-        session={adminSession}
-        draft={draft}
-        hasUnpublishedChanges={hasUnpublishedChanges}
-        isPublishing={isPublishing}
-        publishMessage={publishMessage}
-        onUpdateDraft={handleUpdateDraft}
-        onPreviewDraft={() => {
-          setIsPreviewingDraft(true);
-          navigate({ view: 'home' });
-        }}
-        onPublishDraft={handlePublishDraft}
-        onDiscardDraft={handleDiscardDraft}
-        onBackToMenu={() => navigate({ view: 'home' })}
-        onSignOut={handleSignOut}
-      />
+      <>
+        <AdminDashboard
+          session={adminSession}
+          draft={draft}
+          hasUnpublishedChanges={hasUnpublishedChanges}
+          isPublishing={isPublishing}
+          publishMessage={publishMessage}
+          onUpdateDraft={handleUpdateDraft}
+          onPreviewDraft={() => {
+            setIsPreviewingDraft(true);
+            navigate({ view: 'home' }, { preview: true });
+          }}
+          onPublishDraft={handlePublishDraft}
+          onDiscardDraft={handleDiscardDraft}
+          onBackToMenu={() => navigate({ view: 'home' })}
+          onSignOut={handleSignOut}
+        />
+        {exitToastOverlay}
+      </>
     );
   }
 
@@ -338,6 +505,16 @@ export default function App() {
           }}
         />
       )}
+
+      {exitToastOverlay}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <BackNavigationProvider>
+      <AppShell />
+    </BackNavigationProvider>
   );
 }

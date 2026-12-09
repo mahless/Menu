@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Category, CategoryIconId, MenuItem } from '../../types/menu';
+import { useModalBackHandler } from '../../context/BackNavigationContext';
 import { reorderList, validateCategoryInput } from '../../utils/menuLogic';
 import { CATEGORY_ICON_OPTIONS, CategoryIcon } from '../CategoryIcon';
 
@@ -31,6 +32,8 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
   const [isVisible, setIsVisible] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useModalBackHandler(Boolean(confirmDeleteId), () => setConfirmDeleteId(null));
 
   const sortedCategories = [...categories].sort((a, b) => a.sort_order - b.sort_order);
 
