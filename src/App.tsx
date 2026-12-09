@@ -85,11 +85,15 @@ function AppShell() {
   const exitToastTimerRef = useRef<number | null>(null);
   const allowingExitRef = useRef(false);
 
-  // Keep latest state in refs for the hardware popstate listener
+  // Keep latest state in refs for listeners and route effects
   const routeRef = useRef(route);
   routeRef.current = route;
   const isPreviewingRef = useRef(isPreviewingDraft);
   isPreviewingRef.current = isPreviewingDraft;
+  const adminSessionRef = useRef(adminSession);
+  adminSessionRef.current = adminSession;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   const triggerExitToast = useCallback((timestamp: number) => {
     lastHomeBackAtRef.current = timestamp;
@@ -258,18 +262,21 @@ function AppShell() {
     document.title = name ? `${name} | قائمة الطعام` : 'منيو المطعم الإلكترونية | Digital Restaurant Menu';
   }, [publishedMenu.restaurant, draft, isPreviewingDraft]);
 
-  // Check admin session and load draft when entering /admin
+  // Check admin session and load draft only when entering /admin
   useEffect(() => {
     if (route.view !== 'admin') return;
     let active = true;
 
     void (async () => {
-      setCheckingSession(true);
+      const needsBlockingCheck = !adminSessionRef.current || !draftRef.current;
+      if (needsBlockingCheck) {
+        setCheckingSession(true);
+      }
       try {
         const session = await getActiveAdminSession();
         if (!active) return;
         setAdminSession(session);
-        if (session && !draft) {
+        if (session && !draftRef.current) {
           const loaded = await loadAdminDraftState();
           if (active) {
             setDraft(loaded.draft);
@@ -277,14 +284,16 @@ function AppShell() {
           }
         }
       } finally {
-        if (active) setCheckingSession(false);
+        if (active && needsBlockingCheck) {
+          setCheckingSession(false);
+        }
       }
     })();
 
     return () => {
       active = false;
     };
-  }, [route.view, draft]);
+  }, [route.view]);
 
   const handleLoginSuccess = async (session: AdminSession) => {
     setAdminSession(session);
