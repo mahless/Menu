@@ -1,0 +1,6 @@
+{
+  "name": "Digital Restaurant Menu",
+  "description": "منيو إلكترونية احترافية للمطعم عبر QR Code مع لوحة إدارة متكاملة ودعم PWA والعمل دون اتصال.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

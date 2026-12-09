@@ -1,11 +1,74 @@
-<div align="center">
+# مشروع المنيو الإلكترونية للمطعم | Digital Restaurant Menu
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+منيو إلكترونية سريعة ومتجاوبة (Mobile-First + RTL) تصل إليها طاولات المطعم عبر **QR Code ثابت**، مع لوحة إدارة متكاملة لصاحب المطعم، ودعم **PWA** والتثبيت على الهواتف والعمل على آخر نسخة محفوظة عند انقطاع الإنترنت.
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## المميزات الأساسية
+- **واجهة زبائن أنيقة وسريعة (RTL)**: هيدر مختصر (شعار + اسم + عنوان)، شبكة أقسام (بطاقتان في الصف على الهاتف وتوزيع تلقائي)، قسم «عروض اليوم» يظهر فقط عند وجود عروض نشطة غير منتهية، وتذييل بوسائل التواصل المتاحة وزر «الإدارة».
+- **صفحات الأقسام المستقلة**: عرض الأصناف مع دعم الصور الاختيارية (تصميم نصي أنيق بدون فراغات عند عدم وجود صورة)، والأسعار المشطوبة للعروض، وحالة التوافر.
+- **لوحة إدارة متكاملة**:
+  - إدارة الأقسام (إضافة، تعديل، حذف، ترتيب، إخفاء/إظهار، اختيار أيقونة).
+  - إدارة الأصناف (الاسم، الوصف، السعر، التوافر، الظهور، الأصناف المميزة، مع ضغط الصور تلقائيًا وتحويلها إلى **WebP** قبل الرفع، أو إزالة الصورة).
+  - إدارة العروض (سعر العرض + تاريخ ووقت انتهاء العرض تلقائيًا).
+  - إدارة بيانات المطعم والشعار ووسائل التواصل.
+  - **معاينة التغييرات قبل النشر**، ثم النشر ليظهر لجميع الزبائن على نفس الرابط الثابت.
+- **QR Code ثابت جاهز للطباعة**: تنزيل كود QR فقط أو بوستر طباعة كامل يحتوي على شعار واسم المطعم وعبارة «امسح الكود للاطلاع على المنيو» بصيغة **PNG** عالية الدقة.
+- **PWA وتخزين مؤقت ذكي**: التحقق من رقم النسخة (`menu_version`) لتقليل استهلاك Supabase المجاني، وتخزين البيانات والصور للعمل عند انقطاع الإنترنت.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+---
 
-</div>
+## متطلبات التشغيل والنشر (Supabase المجاني + GitHub + Vercel)
+
+### 1. إعداد Supabase (الخطة المجانية فقط)
+1. أنشئ مشروعًا جديدًا في [Supabase](https://supabase.com/).
+2. افتح **SQL Editor** في لوحة تحكم Supabase، وانسخ محتوى الملف `supabase/schema.sql` بالكامل ثم نفّذه (**Run**).
+   - يقوم السكربت بإنشاء الجداول: `restaurant_settings`، `categories`، `menu_items`، `admin_profiles`.
+   - يفعل **Row Level Security (RLS)** بدقة: القراءة العامة للبيانات الظاهرة فقط، والكتابة والتعديل محصوران على الحساب المصرح له في `admin_profiles`.
+   - ينشئ حاوية التخزين `menu-images` بصلاحيات قراءة عامة ورفع/حذف للإدارة فقط.
+3. أنشئ حساب الإدارة من: **Authentication → Users → Add user → Create new user** (بريد إلكتروني + كلمة مرور قوية).
+4. اربط المستخدم كمدير في جدول `admin_profiles` بتشغيل الأمر التالي في **SQL Editor** (مع استبدال البريد الإلكتروني):
+   ```sql
+   insert into public.admin_profiles (user_id, email)
+   select id, email from auth.users where email = 'owner@yourrestaurant.com'
+   on conflict (user_id) do nothing;
+   ```
+5. من **Project Settings → API** انسخ:
+   - `Project URL` → قيمة `VITE_SUPABASE_URL`
+   - `anon public` key → قيمة `VITE_SUPABASE_ANON_KEY`
+
+> **تنبيه أمني**: لا تضع أبدًا مفتاح `service_role` أو كلمة المرور داخل الكود أو متغيرات `VITE_*`.
+
+---
+
+### 2. التشغيل المحلي
+```bash
+npm install
+cp .env.example .env
+# أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY داخل .env
+npm run dev
+```
+*(في حال لم يتم ضبط متغيرات Supabase بعد، يعمل التطبيق تلقائيًا بوضع المعاينة المحلي داخل المتصفح لتجربة كل الوظائف قبل الربط.)*
+
+---
+
+### 3. الرفع على GitHub والنشر على Vercel
+1. ارفع المشروع إلى مستودع على **GitHub**.
+2. افتح [Vercel](https://vercel.com/) واختر **Add New → Project** واربط المستودع.
+3. تأكد من الإعدادات:
+   - **Framework Preset**: `Vite`
+   - **Build Command**: `npm run build`
+   - **Output Directory**: `dist`
+4. في **Environment Variables** أضف:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+5. اضغط **Deploy**. سيعمل ملف `vercel.json` تلقائيًا على توجيه مسارات SPA وإعداد ترويسات PWA والأمان.
+
+---
+
+## الاختبارات
+```bash
+npx --yes tsx --test src/utils/menuLogic.test.ts
+npm run lint
+npm run build
+```
