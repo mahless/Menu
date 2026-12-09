@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Eye, Save } from 'lucide-react';
 import type { AdminSession, Category, DraftMenuState, MenuSnapshot } from './types/menu';
-import { createEmptyRestaurantSettings } from './utils/menuLogic';
+import { createEmptyRestaurantSettings, extractErrorMessage } from './utils/menuLogic';
 import {
   decideBackAction,
   EXIT_CONFIRM_WINDOW_MS,
@@ -240,7 +240,7 @@ function AppShell() {
       setPublishedMenu(snapshot);
     } catch (err) {
       setMenuLoadError(
-        err instanceof Error ? err.message : 'تعذر تحميل بيانات المنيو حاليًا.',
+        extractErrorMessage(err, 'تعذر تحميل بيانات المنيو حاليًا.'),
       );
     } finally {
       setLoadingMenu(false);
@@ -270,9 +270,10 @@ function AppShell() {
         if (!active) return;
         setAdminSession(session);
         if (session && !draft) {
-          const loadedDraft = await loadAdminDraftState();
+          const loaded = await loadAdminDraftState();
           if (active) {
-            setDraft(loadedDraft);
+            setDraft(loaded.draft);
+            setHasUnpublishedChanges(loaded.hasPendingDraft);
           }
         }
       } finally {
@@ -287,8 +288,9 @@ function AppShell() {
 
   const handleLoginSuccess = async (session: AdminSession) => {
     setAdminSession(session);
-    const loadedDraft = await loadAdminDraftState();
-    setDraft(loadedDraft);
+    const loaded = await loadAdminDraftState();
+    setDraft(loaded.draft);
+    setHasUnpublishedChanges(loaded.hasPendingDraft);
     setPublishMessage(null);
   };
 
@@ -319,12 +321,13 @@ function AppShell() {
       setIsPreviewingDraft(false);
       setPublishMessage({
         type: 'success',
-        text: 'تم نشر التعديلات بنجاح وهي ظاهرة الآن لجميع الزبائن على نفس الرابط الثابت.',
+        text: 'تم حفظ ونشر التعديلات بنجاح في قاعدة البيانات وهي ظاهرة الآن لجميع الزبائن.',
       });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setPublishMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'فشل نشر التعديلات. تأكد من الاتصال والصلاحيات.',
+        text: extractErrorMessage(err, 'فشل نشر التعديلات. تأكد من الاتصال والصلاحيات.'),
       });
     } finally {
       setIsPublishing(false);

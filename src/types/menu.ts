@@ -62,6 +62,7 @@ export interface MenuSnapshot {
   categories: Category[];
   items: MenuItem[];
   cachedAt?: string;
+  sourceKey?: string;
 }
 
 export type DataSourceMode = 'supabase' | 'local-preview';

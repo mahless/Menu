@@ -12,6 +12,10 @@ export const isSupabaseConfigured =
 
 let cachedClient: SupabaseClient | null = null;
 
+export function getDataSourceKey(): string {
+  return isSupabaseConfigured ? supabaseUrl : 'local-preview';
+}
+
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseConfigured) {
     return null;

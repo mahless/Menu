@@ -10,7 +10,7 @@ import type {
 import { createEmptyRestaurantSettings, shouldFetchRemoteMenu } from '../utils/menuLogic';
 import { optimizeImageToWebP } from '../utils/imageOptimizer';
 import { getCachedMenu, saveCachedMenu } from './menuCache';
-import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+import { getDataSourceKey, getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
 const LOCAL_DB_KEY = 'digital_menu_local_db_v1';
 const LOCAL_ADMIN_CRED_KEY = 'digital_menu_local_admin_cred_v1';
@@ -279,21 +279,30 @@ export async function signOutAdmin(): Promise<void> {
   await supabase.auth.signOut();
 }
 
-export async function loadAdminDraftState(): Promise<DraftMenuState> {
-  // Restore unsaved draft if present
+export async function loadAdminDraftState(): Promise<{
+  draft: DraftMenuState;
+  hasPendingDraft: boolean;
+}> {
+  const activeSourceKey = getDataSourceKey();
+  // Restore unsaved draft only if it belongs to the same active data source
   try {
     const rawDraft = window.sessionStorage.getItem(DRAFT_STORAGE_KEY);
     if (rawDraft) {
-      const parsed = JSON.parse(rawDraft) as DraftMenuState;
-      if (parsed?.restaurant && Array.isArray(parsed.categories) && Array.isArray(parsed.items)) {
-        return parsed;
+      const parsed = JSON.parse(rawDraft) as { sourceKey?: string; data?: DraftMenuState };
+      if (
+        parsed?.sourceKey === activeSourceKey &&
+        parsed.data?.restaurant &&
+        Array.isArray(parsed.data.categories) &&
+        Array.isArray(parsed.data.items)
+      ) {
+        return { draft: parsed.data, hasPendingDraft: true };
       }
     }
   } catch {
     // Ignore corrupt draft
   }
 
-  return loadAuthoritativeAdminState();
+  return { draft: await loadAuthoritativeAdminState(), hasPendingDraft: false };
 }
 
 export async function loadAuthoritativeAdminState(): Promise<DraftMenuState> {
@@ -330,7 +339,10 @@ export function savePendingDraft(draft: DraftMenuState | null): void {
     return;
   }
   try {
-    window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    window.sessionStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({ sourceKey: getDataSourceKey(), data: draft }),
+    );
   } catch {
     // Ignore quota limits on large data URLs
   }
@@ -361,26 +373,38 @@ export async function publishMenuDraft(draft: DraftMenuState): Promise<MenuSnaps
   }
 
   const supabase = getSupabaseClient()!;
+  const session = await getActiveAdminSession();
+  if (!session) {
+    throw new Error('انتهت جلسة الإدارة أو الحساب غير مصرح له في admin_profiles.');
+  }
 
-  // 1. Update restaurant settings + version
-  const { error: settingsErr } = await supabase
+  // 1. Update restaurant settings + version and confirm row persisted
+  const { data: savedSettingsRow, error: settingsErr } = await supabase
     .from('restaurant_settings')
-    .upsert({
-      id: 1,
-      name: updatedRestaurant.name,
-      address: updatedRestaurant.address,
-      currency: updatedRestaurant.currency,
-      logo_url: updatedRestaurant.logo_url,
-      cover_url: updatedRestaurant.cover_url,
-      facebook_url: updatedRestaurant.facebook_url,
-      instagram_url: updatedRestaurant.instagram_url,
-      whatsapp_number: updatedRestaurant.whatsapp_number,
-      phone_number: updatedRestaurant.phone_number,
-      maps_url: updatedRestaurant.maps_url,
-      menu_version: nextVersion,
-      published_at: now,
-    });
+    .upsert(
+      {
+        id: 1,
+        name: updatedRestaurant.name,
+        address: updatedRestaurant.address,
+        currency: updatedRestaurant.currency,
+        logo_url: updatedRestaurant.logo_url,
+        cover_url: updatedRestaurant.cover_url,
+        facebook_url: updatedRestaurant.facebook_url,
+        instagram_url: updatedRestaurant.instagram_url,
+        whatsapp_number: updatedRestaurant.whatsapp_number,
+        phone_number: updatedRestaurant.phone_number,
+        maps_url: updatedRestaurant.maps_url,
+        menu_version: nextVersion,
+        published_at: now,
+      },
+      { onConflict: 'id' },
+    )
+    .select('id, menu_version')
+    .single();
   if (settingsErr) throw settingsErr;
+  if (!savedSettingsRow) {
+    throw new Error('لم يتم تأكيد الحفظ في جدول restaurant_settings.');
+  }
 
   // 2. Sync categories: upsert current, delete removed
   const { data: existingCats, error: fetchCatErr } = await supabase
@@ -394,16 +418,23 @@ export async function publishMenuDraft(draft: DraftMenuState): Promise<MenuSnaps
     .filter((id) => !currentCatIds.has(id));
 
   if (draft.categories.length > 0) {
-    const { error: upsertCatErr } = await supabase.from('categories').upsert(
-      draft.categories.map((c, idx) => ({
-        id: c.id,
-        name: c.name,
-        icon: c.icon,
-        sort_order: idx,
-        is_visible: c.is_visible,
-      })),
-    );
+    const { data: savedCats, error: upsertCatErr } = await supabase
+      .from('categories')
+      .upsert(
+        draft.categories.map((c, idx) => ({
+          id: c.id,
+          name: c.name,
+          icon: c.icon,
+          sort_order: idx,
+          is_visible: c.is_visible,
+        })),
+        { onConflict: 'id' },
+      )
+      .select('id');
     if (upsertCatErr) throw upsertCatErr;
+    if (!savedCats || savedCats.length !== draft.categories.length) {
+      throw new Error('لم يتم تأكيد حفظ جميع الأقسام في قاعدة البيانات.');
+    }
   }
 
   // 3. Sync items: upsert current, delete removed
@@ -434,24 +465,31 @@ export async function publishMenuDraft(draft: DraftMenuState): Promise<MenuSnaps
   }
 
   if (draft.items.length > 0) {
-    const { error: upsertItemErr } = await supabase.from('menu_items').upsert(
-      draft.items.map((item) => ({
-        id: item.id,
-        category_id: item.category_id,
-        name: item.name,
-        description: item.description,
-        price: item.price,
-        image_url: item.image_url,
-        is_visible: item.is_visible,
-        is_available: item.is_available,
-        is_featured: item.is_featured,
-        is_offer: item.is_offer,
-        offer_price: item.is_offer ? item.offer_price : null,
-        offer_expires_at: item.is_offer ? item.offer_expires_at : null,
-        sort_order: item.sort_order,
-      })),
-    );
+    const { data: savedItems, error: upsertItemErr } = await supabase
+      .from('menu_items')
+      .upsert(
+        draft.items.map((item, idx) => ({
+          id: item.id,
+          category_id: item.category_id,
+          name: item.name,
+          description: item.description,
+          price: item.price,
+          image_url: item.image_url,
+          is_visible: item.is_visible,
+          is_available: item.is_available,
+          is_featured: item.is_featured,
+          is_offer: item.is_offer,
+          offer_price: item.is_offer ? item.offer_price : null,
+          offer_expires_at: item.is_offer ? item.offer_expires_at : null,
+          sort_order: Number.isFinite(item.sort_order) ? item.sort_order : idx,
+        })),
+        { onConflict: 'id' },
+      )
+      .select('id');
     if (upsertItemErr) throw upsertItemErr;
+    if (!savedItems || savedItems.length !== draft.items.length) {
+      throw new Error('لم يتم تأكيد حفظ جميع الأصناف في قاعدة البيانات.');
+    }
   }
 
   savePendingDraft(null);

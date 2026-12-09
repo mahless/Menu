@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  Cloud,
   Eye,
   FolderKanban,
+  HardDrive,
   LogOut,
   QrCode,
   RotateCcw,
@@ -79,7 +81,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5]">
+    <div className="min-h-screen bg-[#FAF8F5] pb-24">
       {/* Top Admin Header */}
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -96,9 +98,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <h1 className="font-display text-base sm:text-lg font-bold text-[#181512] truncate">
                 لوحة إدارة المنيو
               </h1>
-              <p className="text-xs text-stone-500 truncate" dir="ltr">
-                {session.email}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
+                <span className="truncate" dir="ltr">
+                  {session.email}
+                </span>
+                <span aria-hidden="true">·</span>
+                {session.mode === 'supabase' ? (
+                  <span className="inline-flex items-center gap-1 font-medium text-emerald-800">
+                    <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                    متصل بـ Supabase
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 font-medium text-amber-800">
+                    <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+                    وضع محلي (غير مربوط بـ Supabase)
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -127,7 +143,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {isPublishing
                   ? 'جارٍ النشر...'
                   : hasUnpublishedChanges
-                    ? 'نشر التعديلات للزبائن'
+                    ? 'حفظ ونشر للقاعدة'
                     : 'حفظ ونشر'}
               </span>
             </button>
@@ -170,10 +186,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        {/* Local Preview Warning when Supabase env vars are missing */}
+        {session.mode === 'local-preview' && (
+          <div className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950">
+            هذه النسخة تعمل حاليًا بدون متغيرات البيئة لـ Supabase، لذا تُحفظ البيانات في هذا المتصفح فقط ولن تظهر في قاعدة البيانات السحابية إلا بعد إضافة <code dir="ltr">VITE_SUPABASE_URL</code> و<code dir="ltr">VITE_SUPABASE_ANON_KEY</code>.
+          </div>
+        )}
+
         {/* Draft Status / Feedback Notices */}
         {hasUnpublishedChanges && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950">
-            <span>لديك تعديلات غير منشورة بعد. يمكنك معاينتها ثم الضغط على «نشر التعديلات للزبائن».</span>
+            <span>التعديلات الجديدة محفوظة كمسودة مؤقتة فقط. اضغط «حفظ ونشر للقاعدة» لإرسالها إلى قاعدة البيانات.</span>
             {confirmDiscard ? (
               <div className="flex items-center gap-2">
                 <button
@@ -258,6 +281,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {activeTab === 'qr' && <QRCodeTab restaurant={draft.restaurant} />}
       </main>
+
+      {/* Sticky Bottom Save/Publish Bar for Mobile & Scroll Visibility */}
+      {hasUnpublishedChanges && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-amber-300 bg-[#181512]/95 px-4 py-3 text-[#FAF8F5] backdrop-blur-md">
+          {publishMessage?.type === 'error' && (
+            <div
+              role="alert"
+              className="mx-auto mb-2.5 max-w-6xl rounded-xl border border-red-400/50 bg-red-950/90 px-3 py-2 text-xs text-red-100"
+            >
+              {publishMessage.text}
+            </div>
+          )}
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <span className="text-xs sm:text-sm font-medium">
+              لديك تعديلات غير محفوظة في القاعدة
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onPreviewDraft}
+                className="min-h-[40px] rounded-xl border border-stone-600 px-3 py-2 text-xs font-medium text-[#FAF8F5] hover:bg-stone-800"
+              >
+                معاينة
+              </button>
+              <button
+                type="button"
+                disabled={isPublishing}
+                onClick={onPublishDraft}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#B45309] px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                <span>{isPublishing ? 'جارٍ الحفظ...' : 'حفظ ونشر في القاعدة'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

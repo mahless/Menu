@@ -246,3 +246,29 @@ export function shouldFetchRemoteMenu(params: {
   if (params.remoteVersion === null) return true;
   return params.remoteVersion !== params.cachedVersion;
 }
+
+/**
+ * Extracts a human-readable message from Error instances or Supabase PostgrestError objects.
+ */
+export function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  if (err && typeof err === 'object') {
+    const record = err as { code?: unknown; message?: unknown; details?: unknown };
+    const code = typeof record.code === 'string' ? record.code : '';
+    const message = typeof record.message === 'string' ? record.message.trim() : '';
+
+    if (code === '42501' || message.toLowerCase().includes('row-level security')) {
+      return 'تم رفض الحفظ بسبب صلاحيات الأمان (RLS). تأكد من إضافة حسابك في جدول admin_profiles.';
+    }
+    if (code === '23514' && message.includes('valid_offer_state')) {
+      return 'سعر العرض غير صالح: يجب أن يكون أقل من السعر الأصلي.';
+    }
+    if (message) {
+      return code ? `${message} (${code})` : message;
+    }
+  }
+  return fallback;
+}
+

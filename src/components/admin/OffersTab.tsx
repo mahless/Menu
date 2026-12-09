@@ -45,7 +45,12 @@ export const OffersTab: React.FC<OffersTabProps> = ({ items, currency, onChangeI
     if (!selectedItem) return;
 
     const parsedOfferPrice = Number(offerPrice);
-    const isoExpiry = expiresAt ? new Date(expiresAt).toISOString() : null;
+    const parsedExpiry = expiresAt ? new Date(expiresAt) : null;
+    if (expiresAt && (!parsedExpiry || Number.isNaN(parsedExpiry.getTime()))) {
+      setFormError('تاريخ انتهاء العرض غير صالح.');
+      return;
+    }
+    const isoExpiry = parsedExpiry ? parsedExpiry.toISOString() : null;
 
     const validationError = validateItemInput({
       name: selectedItem.name,

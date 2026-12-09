@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, KeyRound, Lock, Mail } from 'lucide-react';
+import { ArrowRight, Cloud, HardDrive, KeyRound, Lock, Mail } from 'lucide-react';
 import type { AdminSession } from '../../types/menu';
 import {
   getDataSourceMode,
@@ -55,6 +55,19 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, onBackToMenu 
         <h1 className="font-display text-2xl font-bold text-[#181512]">
           {isFirstLocalRun ? 'إعداد حساب الإدارة المحلي' : 'تسجيل دخول الإدارة'}
         </h1>
+        <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium">
+          {mode === 'supabase' ? (
+            <span className="inline-flex items-center gap-1 text-emerald-800">
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              متصل بقاعدة بيانات Supabase
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-amber-800">
+              <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+              وضع محلي (متغيرات Supabase غير مضافة هنا)
+            </span>
+          )}
+        </div>
         <p className="mt-2 text-sm text-stone-600 leading-relaxed">
           {mode === 'supabase'
             ? 'سجّل الدخول بحساب مالك المطعم المصرح له في Supabase Auth لإدارة الأقسام والأصناف والعروض.'

@@ -4,6 +4,7 @@ import type { Category, MenuItem } from '../types/menu';
 import {
   buildPhoneHref,
   buildWhatsAppUrl,
+  extractErrorMessage,
   formatPrice,
   getActiveOffers,
   getCategoryItems,
@@ -198,4 +199,18 @@ test('shouldFetchRemoteMenu avoids redundant fetches when cached version matches
 test('formatPrice handles decimals and currency cleanly', () => {
   assert.equal(formatPrice(120, 'ج.م'), '120 ج.م');
   assert.equal(formatPrice(120.5, 'ر.س'), '120.50 ر.س');
+});
+
+test('extractErrorMessage handles Error instances and Supabase PostgrestError objects', () => {
+  assert.equal(extractErrorMessage(new Error('network down'), 'fallback'), 'network down');
+  assert.ok(
+    extractErrorMessage({ code: '42501', message: 'new row violates row-level security policy' }, 'fallback').includes(
+      'admin_profiles',
+    ),
+  );
+  assert.equal(
+    extractErrorMessage({ code: 'PGRST116', message: 'Cannot coerce' }, 'fallback'),
+    'Cannot coerce (PGRST116)',
+  );
+  assert.equal(extractErrorMessage(null, 'fallback'), 'fallback');
 });
